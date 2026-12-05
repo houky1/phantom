@@ -47,6 +47,8 @@ data/binarybh/*
 !data/eos/*/README
 !data/*/README
 data/star_data_files/pourmandwd.data*
+data/star_data_files/aton/*
+!data/star_data_files/aton/README
 
 graphify-out/
 .github/copilot-instructions.md### macOS
@@ -56,7 +58,8 @@ graphify-out/
 __MACOSX/
 .AppleDouble
 .LSOverride
-Icon[]
+Icon[
+]
 
 # Resource forks
 ._*
@@ -77,7 +80,8 @@ Icon[]
 .file
 .disk_label*
 lost+found
-.HFS+ Private Directory Data[]
+.HFS+ Private Directory Data[
+]
 
 # Directories potentially created on remote AFP share
 .AppleDB
