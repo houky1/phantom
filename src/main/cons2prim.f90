@@ -257,8 +257,10 @@ subroutine cons2prim_everything(npart,xyzh,vxyzu,dvdx,rad,eos_vars,radprop,&
  use part,              only:isdead_or_accreted,igas,rho,igasP,iradP,iradxi,ics,imu,iX,iZ,&
                              iohm,ihall,nden_nimhd,eta_nimhd,iambi,get_partinfo,iphase,this_is_a_test,&
                              ndustsmall,itemp,ikappa,idmu,idgamma,icv
- use part,              only:nucleation,igamma
+ use part,              only:nucleation,igamma,icv_eos
  use eos,               only:equationofstate,ieos,eos_outputs_mu,done_init_eos,init_eos,gmw,X_in,Z_in,gamma
+ use eos_potekhin,      only:eos_potekhin_compute_pres_sound
+ use units,             only:unit_density,unit_ergg
  use radiation_utils,   only:radiation_equation_of_state,get_opacity
  use dim,               only:mhd,maxvxyzu,maxphase,maxp,use_dustgrowth,&
                              do_radiation,nalpha,mhd_nonideal,do_nucleation,use_krome,update_muGamma
@@ -277,6 +279,7 @@ subroutine cons2prim_everything(npart,xyzh,vxyzu,dvdx,rad,eos_vars,radprop,&
  real         :: rhoi,spsound,p_on_rhogas,rhogas,gasfrac,uui
  real         :: Bxi,Byi,Bzi,psii,Bi,temperaturei,mui,X_i,Z_i,gammai
  real         :: xi,yi,zi,hi
+ real         :: p_dum,cs_dum,u_dum,cv_cgs
  logical      :: iactivei,iamgasi,iamdusti
 
  iactivei = .true.
@@ -298,10 +301,10 @@ subroutine cons2prim_everything(npart,xyzh,vxyzu,dvdx,rad,eos_vars,radprop,&
 !$omp shared(ieos,nucleation,nden_nimhd,eta_nimhd) &
 !$omp shared(iphase,maxphase,maxp) &
 !$omp shared(use_dustfrac,dustfrac,dustevol,this_is_a_test,ndustsmall,alphaind,dvdx) &
-!$omp shared(iopacity_type,use_var_comp,do_nucleation,update_muGamma,implicit_radiation,gmw) &
+!$omp shared(iopacity_type,use_var_comp,do_nucleation,update_muGamma,implicit_radiation,gmw,unit_density,unit_ergg) &
 !$omp private(i,spsound,rhoi,p_on_rhogas,rhogas,gasfrac,uui) &
 !$omp private(Bxi,Byi,Bzi,psii,Bi,temperaturei,ierr) &
-!$omp private(xi,yi,zi,hi) &
+!$omp private(xi,yi,zi,hi,p_dum,cs_dum,u_dum,cv_cgs) &
 !$omp firstprivate(iactivei,iamtypei,iamgasi,iamdusti,mui,gammai,X_i,Z_i) &
 !$omp reduction(+:ierrlist)
  do i=1,npart
@@ -370,6 +373,10 @@ subroutine cons2prim_everything(npart,xyzh,vxyzu,dvdx,rad,eos_vars,radprop,&
        eos_vars(igasP,i)  = p_on_rhogas*rhogas
        eos_vars(ics,i)    = spsound
        eos_vars(itemp,i)  = temperaturei
+       if (ieos == 17) then
+          call eos_potekhin_compute_pres_sound(temperaturei,rhogas*unit_density,p_dum,cs_dum,u_dum,cv_cgs)
+          eos_vars(icv_eos,i) = cv_cgs/unit_ergg
+       endif
        if (use_var_comp .or. eos_outputs_mu(ieos) .or. do_nucleation .or. update_muGamma) eos_vars(imu,i) = mui
 
        if (do_radiation) then

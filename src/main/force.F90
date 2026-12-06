@@ -952,7 +952,7 @@ subroutine compute_forces(i,iamgasi,iamdusti,xpartveci,hi,hi1,hi21,hi41,gradhi,g
  use derivutils,  only:get_grkern_corrected
  use part,        only:igas,idust,isink,iohm,ihall,iambi,maxphase,iactive,xyzmh_ptmass,&
                        iamtype,iamdust,get_partinfo,mhd,maxvxyzu,maxdvdx,igasP,ics,iradP,itemp,&
-                       ihsoft
+                       ihsoft,icv_eos
  use dim,         only:maxalpha,maxp,mhd_nonideal,gravity,gr,use_apr,isothermal,&
                       use_sinktree,disc_viscosity,track_lum,igradomega,igradsoft,igradzeta
  use part,        only:rho,dvdx,aprmassoftype,shortsinktree
@@ -1440,7 +1440,13 @@ subroutine compute_forces(i,iamgasi,iamdusti,xpartveci,hi,hi1,hi21,hi41,gradhi,g
 
        if (iamgasj .and. .not.isothermal) then
           enj = vxyzu(4,j)
-          if (eos_is_non_ideal(ieos) .or. use_var_comp) then  ! only do this if eos requires temperature in physical units
+          if (ieos == 17) then
+             ! Potekhin degenerate EOS: u is dominated by Fermi energy (u/T >> c_V),
+             ! so use physical c_V = (du/dT)_rho instead of the ideal-gas u/T estimate
+             ! to avoid explosive artificial thermal conductivity oscillations.
+             tempj = eos_vars(itemp,j)
+             denij = 0.5*(eos_vars(icv_eos,i) + eos_vars(icv_eos,j))*(tempi - tempj)
+          elseif (eos_is_non_ideal(ieos) .or. use_var_comp) then  ! only do this if eos requires temperature in physical units
              tempj = eos_vars(itemp,j)
              denij = 0.5*(eni/max(tempi,1.) + enj/max(tempj,1.))*(tempi - tempj)  !dU = c_V * dT, but with a floor to avoid issues with very low temperatures
           else
