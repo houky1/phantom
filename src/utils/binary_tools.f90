@@ -35,6 +35,8 @@ module binary_tools
       real                  :: axis(3)
       real                  :: com(3)
       real                  :: omega
+      integer               :: nptmass = 0
+      real,    allocatable  :: xyzmh_ptmass(:,:)
    end type l1_context
    !
    ! subroutines
@@ -54,7 +56,7 @@ contains
 !+
 !-----------------------------------------------------------------------
    subroutine get_momentofinertia(xyzh,vxyzu,center_of_mass,vcenter_of_mass,npart,density_cutoff,particlemass,&
-      npartused,inertia,principle,evectors,rmax,omega)
+      npartused,inertia,principle,evectors,rmax,omega,nptmass,xyzmh_ptmass)
 
       use part, only: rhoh
       use vectorutils, only: cross_product3D
@@ -71,6 +73,8 @@ contains
       real,             intent(out) :: principle(3), evectors(3,3)
       real,             intent(out) :: rmax
       real,   optional, intent(out) :: omega(3)
+      integer,optional, intent(in)  :: nptmass
+      real,   optional, intent(in)  :: xyzmh_ptmass(:,:)
 
       integer                       :: i
       real                          :: inertia_copy(3,3)
@@ -84,7 +88,7 @@ contains
 ! #ifdef LAPACK
       ! real                          :: inertia2(3,3)
 ! #endif
-      real                          :: x,y,z,vx,vy,vz,r2,rmax2
+      real                          :: x,y,z,vx,vy,vz,r2,rmax2,msink
 
       inertia     = 0.0
       dot_inertia = 0.0
@@ -138,6 +142,26 @@ contains
       !--Multiply in constant
       inertia      = inertia*particlemass
       dot_inertia  = dot_inertia*particlemass
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         do i = 1, nptmass
+            msink = xyzmh_ptmass(4,i)
+            if (msink <= 0.0) cycle
+            x = xyzmh_ptmass(1,i) - center_of_mass(1)
+            y = xyzmh_ptmass(2,i) - center_of_mass(2)
+            z = xyzmh_ptmass(3,i) - center_of_mass(3)
+            inertia(1,1) = inertia(1,1) + msink*(y**2 + z**2)
+            inertia(2,2) = inertia(2,2) + msink*(x**2 + z**2)
+            inertia(3,3) = inertia(3,3) + msink*(x**2 + y**2)
+            inertia(1,2) = inertia(1,2) - msink*x*y
+            inertia(1,3) = inertia(1,3) - msink*x*z
+            inertia(2,3) = inertia(2,3) - msink*y*z
+            rmax2 = max(rmax2, x*x + y*y + z*z)
+         enddo
+         rmax = sqrt(rmax2)
+         inertia(2,1) = inertia(1,2)
+         inertia(3,1) = inertia(1,3)
+         inertia(3,2) = inertia(2,3)
+      endif
       inertia_copy = inertia
       !
 ! #ifdef LAPACK
@@ -383,7 +407,7 @@ contains
 ! mass, and omega is the angular speed of the corotating frame -- all
 ! supplied explicitly by the caller, not read from module state.
 !-----------------------------------------------------------------------
-   subroutine L1_point(method, xyzh, particlemass, npart, axis, com_in, omega, rmax, L1_proj, L1)
+   subroutine L1_point(method, xyzh, particlemass, npart, axis, com_in, omega, rmax, L1_proj, L1, nptmass, xyzmh_ptmass)
 
       integer, intent(in)  :: method ! 1 - Newton, 2 - Golden Section Search
       integer, intent(in)  :: npart
@@ -395,6 +419,8 @@ contains
       real,    intent(in)  :: rmax    ! search bracket is +-rmax around com_in, along axis
       real,    intent(out) :: L1_proj
       real,    intent(out) :: L1(3)
+      integer, optional, intent(in) :: nptmass
+      real,    optional, intent(in) :: xyzmh_ptmass(:,:)
 
       integer              :: nIter
       integer, parameter   :: maxIter = 50
@@ -420,6 +446,12 @@ contains
       ctx%axis         = axis
       ctx%com          = com_in
       ctx%omega        = omega
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         if (nptmass > 0) then
+            ctx%nptmass = nptmass
+            ctx%xyzmh_ptmass = xyzmh_ptmass(:,1:nptmass)
+         endif
+      endif
 
       ! Initial values for number of iteration
       nIter = 1
@@ -588,7 +620,7 @@ contains
 
    end subroutine gravitational_force_wrapper
 !-----------------------------------------------------------------------
-   subroutine roche_potential(p, xyzh, particlemass, npart, axis, com_in, omega, potential)
+   subroutine roche_potential(p, xyzh, particlemass, npart, axis, com_in, omega, potential, nptmass, xyzmh_ptmass)
 
       real,    intent (in)  :: p
       integer, intent (in)  :: npart
@@ -598,18 +630,24 @@ contains
       real,    intent (in)  :: com_in(3)
       real,    intent (in)  :: omega
       real,    intent (out) :: potential
+      integer, optional, intent (in) :: nptmass
+      real,    optional, intent (in) :: xyzmh_ptmass(:,:)
 
       potential = 0.
 
-      call gravitational_potential(p, xyzh, particlemass, npart, axis, com_in, potential)
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         call gravitational_potential(p, xyzh, particlemass, npart, axis, com_in, potential, nptmass, xyzmh_ptmass)
+      else
+         call gravitational_potential(p, xyzh, particlemass, npart, axis, com_in, potential)
+      endif
 
       potential = potential - 0.5*(omega*omega)*(p*p)
 
    end subroutine roche_potential
 !-----------------------------------------------------------------------
-   subroutine gravitational_potential(p, xyzh, particlemass, npart, axis, com_in, potential)
+   subroutine gravitational_potential(p, xyzh, particlemass, npart, axis, com_in, potential, nptmass, xyzmh_ptmass)
 
-      use part, only: isdead_or_accreted
+      use part, only: isdead_or_accreted, ihsoft
 
       real,           intent (in)  :: p
       integer,        intent (in)  :: npart
@@ -618,11 +656,13 @@ contains
       real,           intent (in)  :: axis(3)
       real,           intent (in)  :: com_in(3)
       real,           intent (out) :: potential
+      integer, optional, intent (in) :: nptmass
+      real,    optional, intent (in) :: xyzmh_ptmass(:,:)
 
       integer                      :: i
       real(kind=8)                 :: point(3)
       real(kind=8)                 :: dpoint(3)
-      real(kind=8)                 :: dr ! 1/sqrt(r^2)
+      real(kind=8)                 :: dr, dr2 ! 1/sqrt(r^2)
 
       potential = 0.
 
@@ -644,6 +684,15 @@ contains
 
       potential = potential*particlemass
 
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         do i = 1, nptmass
+            if (xyzmh_ptmass(4,i) <= 0.) cycle
+            dpoint = point - xyzmh_ptmass(1:3,i)
+            dr2 = dot_product(dpoint,dpoint) + xyzmh_ptmass(ihsoft,i)**2
+            if (dr2 > 0.) potential = potential - xyzmh_ptmass(4,i)/sqrt(dr2)
+         enddo
+      endif
+
    end subroutine gravitational_potential
 !---------------------------------------------------------------------------------
    subroutine roche_potential_wrapper(p, ctx, potential)
@@ -652,7 +701,12 @@ contains
       type(l1_context),  intent (in)  :: ctx
       real,                  intent (out) :: potential
 
-      call roche_potential(p, ctx%xyzh, ctx%particlemass, ctx%npart, ctx%axis, ctx%com, ctx%omega, potential)
+      if (ctx%nptmass > 0 .and. allocated(ctx%xyzmh_ptmass)) then
+         call roche_potential(p, ctx%xyzh, ctx%particlemass, ctx%npart, ctx%axis, ctx%com, ctx%omega, potential, &
+                              ctx%nptmass, ctx%xyzmh_ptmass)
+      else
+         call roche_potential(p, ctx%xyzh, ctx%particlemass, ctx%npart, ctx%axis, ctx%com, ctx%omega, potential)
+      endif
 
    end subroutine roche_potential_wrapper
 ! Finding the zero of gravitational force by Newton method

@@ -213,8 +213,13 @@ contains
       endif
 
       ! Calculate the tensor inertia and evectors
-      call get_momentofinertia(xyzh, vxyzu, com, vcom, npart, density_cutoff, particlemass,&
-         npartused, inertia, principle, evectors, rmax)
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         call get_momentofinertia(xyzh, vxyzu, com, vcom, npart, density_cutoff, particlemass,&
+            npartused, inertia, principle, evectors, rmax, nptmass=nptmass, xyzmh_ptmass=xyzmh_ptmass)
+      else
+         call get_momentofinertia(xyzh, vxyzu, com, vcom, npart, density_cutoff, particlemass,&
+            npartused, inertia, principle, evectors, rmax)
+      endif
       smallIIndex = minloc(principle, dim=1)
 
       !Correct sign of evector
@@ -222,7 +227,12 @@ contains
       evector_old = evectors(:, smallIIndex)
 
       ! Exact L1 point from the full SPH potential.
-      call L1_point(2, xyzh, particlemass, npart, evector_old, com, hpr_omega_current, rmax, L1_projection, L1)
+      if (present(nptmass) .and. present(xyzmh_ptmass)) then
+         call L1_point(2, xyzh, particlemass, npart, evector_old, com, hpr_omega_current, rmax, &
+            L1_projection, L1, nptmass=nptmass, xyzmh_ptmass=xyzmh_ptmass)
+      else
+         call L1_point(2, xyzh, particlemass, npart, evector_old, com, hpr_omega_current, rmax, L1_projection, L1)
+      endif
 
       ! Split into the two stars using the L1 point just found.
       if (present(nptmass) .and. present(xyzmh_ptmass)) then
